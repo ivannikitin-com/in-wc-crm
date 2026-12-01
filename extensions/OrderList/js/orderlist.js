@@ -6,12 +6,7 @@ jQuery(function ($){
     $('.datePicker').datepicker();
 
     // ------------------------------ Select2 ----------------------------
-    if( $( '#orderListControls select' ).length > 0 ) {
-        $( '#orderListControls select' ).select2();
-        $( document.body ).on( "click", function() {
-             $( '#orderListControls select' ).select2();
-          });
-    }
+    $( '#orderListControls select' ).select2( { minimumResultsForSearch: Infinity } );
 
     // ---------------------- Инициализация DataTable ----------------------
     var columns = [];
@@ -102,6 +97,12 @@ jQuery(function ($){
             var dataSet = payload.orders || [];
             $('#orderTable').dataTable().fnClearTable();
             if (dataSet.length > 0 ) $('#orderTable').dataTable().fnAddData( dataSet );
+
+            // Сообщение о количестве найденных заказов
+            var resultMessage = IN_WC_CRM_OrderList.resultMessage
+                .replace( '%1$s', payload.shown )
+                .replace( '%2$s', payload.total );
+            $('#orderListResultBanner').text( resultMessage ).show();
 
             var $banner = $('#orderListTruncatedBanner');
             if ( payload.truncated ) {

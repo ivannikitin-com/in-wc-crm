@@ -18,8 +18,12 @@ $defaultStatus = apply_filters( 'inwccrm_orderlist_default_status', 'wc-processi
 
 ?>
 <style type="text/css">
-.select2-container {margin: 0 2px 0 2px;}
 .tablenav.top #doaction, #doaction2, #post-query-submit {margin: 0px 4px 0 4px;}
+/* Убираем закругление панели выпадающего списка и встроенное поле поиска
+   у мультиселекта. Панель Select2 вставляется в body, поэтому селектор
+   для неё не ограничиваем #orderListControls. */
+.select2-dropdown { border-radius: 0; }
+#orderListControls .select2-search--inline { display: none; }
 </style>
 <!-- Элементы управления выборкой заказов -->
 <section id="orderListControls" style="text-align: center">
@@ -35,7 +39,7 @@ $defaultStatus = apply_filters( 'inwccrm_orderlist_default_status', 'wc-processi
       <input id="dateTo" type="text" class="datePicker">
   </span>
   <hr>
-  <span class="select2-container">
+  <span>
       <label for="shipping_method"><?php esc_html_e( 'Доставка', IN_WC_CRM ); ?></label>
       <select id="shipping_method" multiple>
         <?php foreach ( $shippingMethods as $methodCode => $methodTitle ): ?>
@@ -71,6 +75,17 @@ $defaultStatus = apply_filters( 'inwccrm_orderlist_default_status', 'wc-processi
     <button id="btnLoadOrders"><i class="fas fa-search"></i>&nbsp;<?php esc_html_e( 'Найти заказы', IN_WC_CRM ); ?></button>
     <?php do_action( 'inwccrm_orderlist_actions_after' ) ?>
 </section>
+
+<div id="orderListResultBanner" style="
+  display: none;
+  margin: 10px auto;
+  max-width: 900px;
+  padding: 10px 14px;
+  background-color: #e7f5ff;
+  border: 1px solid #7cb5ec;
+  border-radius: 4px;
+  text-align: center;
+"></div>
 
 <div id="orderListTruncatedBanner" style="
   display: none;

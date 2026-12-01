@@ -122,11 +122,14 @@ class OrderList extends BaseAdminPage
         wp_enqueue_script('jquery-ui-datepicker');
         wp_enqueue_style( 'jquery-ui-theme', '//code.jquery.com/ui/1.12.1/themes/base/jquery-ui.css' );
 
-        // Select 2
-        wp_register_style( 'select2css', '//cdnjs.cloudflare.com/ajax/libs/select2/3.4.8/select2.css', false, '1.0', 'all' );
-        wp_register_script( 'select2', '//cdnjs.cloudflare.com/ajax/libs/select2/3.4.8/select2.js', array( 'jquery' ), '1.0', true );
-        wp_enqueue_style( 'select2css' );
-        wp_enqueue_script( 'select2' ); 
+        // Select 2 — берём локальную сборку WooCommerce (selectWoo = форк Select2 4.0.3),
+        // совместимую с текущей jQuery. Внешний CDN с версией 3.4.8 не использовать.
+        $select2CssFile = WC()->plugin_path() . '/assets/css/select2.css';
+        $select2JsFile = WC()->plugin_path() . '/assets/js/selectWoo/selectWoo.full.min.js';
+        wp_register_style( 'inwccrm-select2', WC()->plugin_url() . '/assets/css/select2.css', array(), filemtime( $select2CssFile ), 'all' );
+        wp_register_script( 'inwccrm-select2', WC()->plugin_url() . '/assets/js/selectWoo/selectWoo.full.min.js', array( 'jquery' ), filemtime( $select2JsFile ), true );
+        wp_enqueue_style( 'inwccrm-select2' );
+        wp_enqueue_script( 'inwccrm-select2' );
 
         /* Font Awesome */
         wp_enqueue_style( 'fa-5', Plugin::get()->url . 'asserts/fontawesome-free-5.11.2-web/css/all.css' );
@@ -144,11 +147,12 @@ class OrderList extends BaseAdminPage
 
         // Скрипты расширения
         $scriptID = IN_WC_CRM . '-orderlist';
+        $scriptFile = 'extensions/OrderList/js/orderlist.js';
         wp_register_script( 
             $scriptID, 
-            Plugin::get()->url . 'extensions/OrderList/js/orderlist.js', 
+            Plugin::get()->url . $scriptFile, 
             array( 'jquery', 'jquery-ui-autocomplete', 'jquery-ui-datepicker', $dataTables ),
-            Plugin::get()->version, 
+            filemtime( Plugin::get()->path . $scriptFile ), 
             true );
         wp_enqueue_script( $scriptID );
         
@@ -158,6 +162,7 @@ class OrderList extends BaseAdminPage
             'viewOrderTitle' => __( 'Просмотреть заказ', IN_WC_CRM ),
             'pageLength' => apply_filters( 'inwccrm_orderlist_page_length', 10 ),
             'columns' => $this->getColumns(),
+            'resultMessage' => __( 'Найдено %1$s заказов из %2$s.', IN_WC_CRM ),
             'truncatedMessage' => __( 'Показано %1$s из %2$s. За один раз загружается не больше %3$s заказов. Обработайте их и нажмите «Найти заказы» снова — подгрузится следующая порция.', IN_WC_CRM ),
         );
         wp_localize_script( $scriptID, $objectName, $data );
@@ -201,6 +206,37 @@ class OrderList extends BaseAdminPage
     private function getOrderStatuses()
     {
         return apply_filters( 'inwccrm_orderlist_order_statuses', wc_get_order_statuses() );
+    }
+
+    /**
+     * Возвращает id заказов, способ доставки которых совпадает с выбранными методами
+     * @param array $args Параметры запроса заказов
+     * @param array $shippingMethods Названия выбранных методов доставки
+     * @return array
+     */
+    private function getShippingMatchedOrderIds( $args, $shippingMethods )
+    {
+        global $wpdb;
+
+        // Заказы, подходящие под остальные фильтры: статус, оплата, даты
+        unset( $args['limit'], $args['paginate'], $args['return'] );
+        $args['return'] = 'ids';
+        $args['limit'] = -1;
+        $candidateIds = wc_get_orders( $args );
+        if ( empty( $candidateIds ) )
+            return array();
+
+        // Среди них оставляем заказы с подходящим названием способа доставки
+        $conditions = array();
+        foreach ( $shippingMethods as $method )
+        {
+            $conditions[] = $wpdb->prepare( 'order_item_name LIKE %s', '%' . $wpdb->esc_like( $method ) . '%' );
+        }
+        $ids = implode( ',', array_map( 'intval', $candidateIds ) );
+        $sql = "SELECT DISTINCT order_id FROM {$wpdb->prefix}woocommerce_order_items
+                WHERE order_item_type = 'shipping' AND order_id IN ( $ids )
+                AND ( " . implode( ' OR ', $conditions ) . " )";
+        return array_map( 'intval', $wpdb->get_col( $sql ) );
     }
 
     /**
@@ -266,6 +302,17 @@ class OrderList extends BaseAdminPage
         // Фильтр параметров запроса
         $args = apply_filters( 'inwccrm_orderlist_query_args', $args, $_POST );
 
+        // Отбор по способу доставки выполняем до основного запроса, чтобы limit
+        // применялся к уже отфильтрованным заказам. Без фильтра статуса выборка
+        // слишком велика (все заказы сайта), поэтому тогда фильтруем как раньше.
+        $shippingFiltered = false;
+        if ( ! empty( $shippingMethods ) && ! empty( $orderStatus ) )
+        {
+            $shippingMatchedIds = $this->getShippingMatchedOrderIds( $args, $shippingMethods );
+            $args['id'] = $shippingMatchedIds ? $shippingMatchedIds : array( 0 );
+            $shippingFiltered = true;
+        }
+
         // Запрос заказов
         $result = array();
 
@@ -275,7 +322,7 @@ class OrderList extends BaseAdminPage
         $total = (int) $query->total;
         foreach ($orders as $order)
         {
-            if ( ! empty( $shippingMethods ) )
+            if ( ! $shippingFiltered && ! empty( $shippingMethods ) )
             {
                 // Фильтруем по методам доставки
                 $filterResult = false;
